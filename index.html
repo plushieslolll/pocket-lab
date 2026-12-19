@@ -1,0 +1,99 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocket Lab • Plush</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:730px;padding:6vh 16px;background:#171326;color:#fff5ed;font:16px/1.55 system-ui}
+b,small{color:#ffaacd;font:bold 14px monospace;letter-spacing:2px}h1{font-size:46px;letter-spacing:-2px;margin:6px 0 20px}
+nav,div{display:flex;gap:10px;flex-wrap:wrap;align-items:center}nav button{flex:1}
+button,input,select{background:#302745;border:1px solid #604b78;color:inherit;border-radius:10px;padding:10px;font:inherit}
+button{cursor:pointer}button:hover{border-color:pink}[aria-pressed=true],.go{background:#ffabca;color:#311732}
+section{background:#251e37;border:1px solid #493d60;border-radius:20px;margin:18px 0;padding:clamp(16px,4vw,32px)}
+h2{margin:0}p,footer{color:#c9c0dc}footer{font:13px monospace}input[type=number]{width:122px}
+output{display:block;background:#181528;color:#87efce;font:bold 19px/1.6 monospace;padding:15px;border-radius:10px;margin:18px 0}
+table{width:100%;text-align:center;margin-top:20px}input[type=checkbox]{width:22px;height:22px;accent-color:#ff97c5}
+canvas{display:block;width:min(100%,390px);margin:18px auto;image-rendering:pixelated;touch-action:none;background:repeating-conic-gradient(#433851 0 25%,#372b49 0 50%) 0 0/12.5% 12.5%;cursor:crosshair}
+#art div{justify-content:center}input[type=color]{height:46px;padding:4px}button:disabled{opacity:.4}
+</style>
+<b>✦ PLUSH / OFFLINE EDITION</b><h1>Pocket Lab</h1>
+<nav><button data-tab="portal">Portal</button><button data-tab="mode">chmod</button><button data-tab="art">Pixel art</button></nav>
+<section id="portal"><h2>Portal planner</h2><p>Match horizontal block coordinates in Minecraft Java Edition.</p>
+<div><select id="world" aria-label="Starting world"><option>Overworld</option><option>Nether</option></select>
+<label>X <input type="number" id="x" value="-137"></label><label>Z <input type="number" id="z" value="824"></label></div>
+<output id="dest"></output><div><button id="swap">Use destination ↔</button><button id="save">Save pair</button></div>
+<p>Rounds down even below zero. Choose a safe Y level yourself. Nearby portals may change the actual exit.</p><aside id="pairs"></aside></section>
+<section hidden id="mode"><h2>Permission bits</h2><p>Toggle permissions or type three octal digits. Preview only.</p>
+<div><label>Mode <input id="oct" size="4" maxlength="3" inputmode="numeric"></label><button data-set="600">Private file</button><button data-set="755">Script</button><button data-set="750">Team folder</button></div>
+<table><thead><tr><th>Who</th><th>Read</th><th>Write</th><th>Execute</th></tr></thead><tbody id="rows"></tbody></table>
+<output id="cmd"></output>For directories, execute means traversal. Only the nine basic bits are shown.</section>
+<section hidden id="art"><h2>Sprite sketchbook</h2><p>Draw a 16 × 16 sprite. The checkerboard represents transparency.</p>
+<div><input type="color" id="ink" value="#ff86ac" aria-label="Ink"><button id="erase" aria-pressed="false">Eraser</button><button id="mirror" aria-pressed="false">Mirror</button><button id="undo">Undo</button></div>
+<canvas id="grid" width="16" height="16" aria-label="Sprite editor"></canvas>
+<div><button id="clear">Clear</button><button class="go" id="png">Save PNG ↓</button></div></section>
+<footer>No tracking. Drawings and saved pairs last until you reload.</footer>
+<script>
+function convert(x,z,nether){
+ if(![x,z].every(n=>Number.isInteger(n)&&Math.abs(n)<29999984))return null;
+ const pair=[x,z].map(n=>nether?n*8:Math.floor(n/8));
+ return pair.every(n=>Math.abs(n)<29999984)?pair:null
+}
+function bits(s){
+ return /^[0-7]{3}$/.test(s)?[...s].map(n=>[4,2,1].map((b,i)=>n&b?'rwx'[i]:'-').join('')).join(''):null
+}
+function cols(x,m){return m?[x,15-x]:[x]}
+const $=id=>document.getElementById(id);
+function tab(){
+ const id=['portal','mode','art'].includes(location.hash.slice(1))?location.hash.slice(1):'portal';
+ document.querySelectorAll('nav button').forEach(b=>{
+  const t=b.dataset.tab;$(t).hidden=t!==id;b.setAttribute('aria-pressed',t===id);b.onclick=()=>location.hash=t
+ })
+}
+window.onhashchange=tab;tab();
+const target=()=>convert($('x').valueAsNumber,$('z').valueAsNumber,$('world').selectedIndex===1);
+function render(){
+ const t=target();$('swap').disabled=$('save').disabled=!t;
+ $('dest').textContent=t?($('world').selectedIndex?'Overworld':'Nether')+' · X '+t[0]+'   Z '+t[1]:'Use whole block coordinates within both world borders.'
+}
+for(const id of ['x','z','world'])$(id).oninput=render;
+$('swap').onclick=()=>{const [x,z]=target();$('x').value=x;$('z').value=z;$('world').selectedIndex^=1;render()};
+$('save').onclick=()=>{
+ const p=document.createElement('p'),b=document.createElement('button');
+ p.textContent=$('world').value+' '+$('x').value+', '+$('z').value+' → '+$('dest').textContent+' ';
+ b.textContent='Remove';b.onclick=()=>p.remove();p.append(b);$('pairs').prepend(p)
+};render();
+const boxes=[];
+for(const who of ['Owner','Group','Others']){
+ const row=$('rows').insertRow();row.insertCell().textContent=who;
+ for(const perm of ['read','write','execute']){
+  const b=document.createElement('input');b.type='checkbox';b.setAttribute('aria-label',who+' '+perm);boxes.push(b);row.insertCell().append(b);
+  b.onchange=()=>mode(parseInt(boxes.map(v=>Number(v.checked)).join(''),2).toString(8).padStart(3,'0'))
+ }
+}
+function mode(s){
+ $('oct').value=s;const a=bits(s);$('cmd').textContent=a?a+' · chmod '+s+' FILE':'Use three digits from 0 to 7.';
+ boxes.forEach((b,i)=>{b.disabled=!a;b.checked=!!a&&a[i]!=='-'})
+}
+$('oct').oninput=e=>mode(e.target.value);
+document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>mode(b.dataset.set));mode('644');
+const c=$('grid'),g=c.getContext('2d'),historyList=[];
+const active=id=>$(id).getAttribute('aria-pressed')==='true';
+for(const id of ['erase','mirror'])$(id).onclick=()=>$(id).setAttribute('aria-pressed',!active(id));
+$('ink').oninput=()=>$('erase').setAttribute('aria-pressed',false);
+function snap(){historyList.push(g.getImageData(0,0,16,16));if(historyList.length>60)historyList.shift()}
+$('undo').onclick=()=>{if(historyList.length)g.putImageData(historyList.pop(),0,0)};
+$('clear').onclick=()=>{snap();g.clearRect(0,0,16,16)};
+let last=null;
+function draw(e){
+ const r=c.getBoundingClientRect(),at=(v,w)=>Math.max(0,Math.min(15,Math.floor(v*16/w)));
+ const x=at(e.clientX-r.left,r.width),y=at(e.clientY-r.top,r.height);
+ const [a,b]=last||[x,y],n=Math.max(1,Math.abs(x-a),Math.abs(y-b));
+ g.fillStyle=$('ink').value;
+ for(let i=1;i<=n;i++)for(const col of cols(Math.round(a+(x-a)*i/n),active('mirror'))){
+  const row=Math.round(b+(y-b)*i/n);
+  if(active('erase'))g.clearRect(col,row,1,1);else g.fillRect(col,row,1,1)
+ }
+ last=[x,y]
+}
+c.onpointerdown=e=>{if(!e.isPrimary||e.button!==0)return;c.setPointerCapture(e.pointerId);snap();last=null;draw(e)};
+c.onpointermove=e=>{if(last&&c.hasPointerCapture(e.pointerId))draw(e)};
+c.onlostpointercapture=()=>last=null;
+$('png').onclick=()=>{const a=document.createElement('a');a.download='plush-sprite.png';a.href=c.toDataURL();a.click()};
+</script></html>
